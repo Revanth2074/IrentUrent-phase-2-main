@@ -4,7 +4,7 @@ import StatsBar from '../components/StatsBar';
 import PropertyCard from '../components/PropertyCard';
 import ServiceAreaMap from '../components/ServiceAreaMap';
 import PropertyDetailModal from '../components/PropertyDetailModal';
-import { fetchStats, fetchAvailableProperties } from '../api/client';
+import { fetchStats, fetchAvailableProperties, fetchProperties } from '../api/client';
 import {
   ArrowRight,
   MapPin,
@@ -31,6 +31,9 @@ export default function Home() {
 
   // Search filter states
   const [searchLocation, setSearchLocation] = useState('');
+  const [locationOptions, setLocationOptions] = useState([]);
+  const [locationFocused, setLocationFocused] = useState(false);
+  const [activeLocationIndex, setActiveLocationIndex] = useState(0);
   const [propertyType, setPropertyType] = useState('Townhome');
   const [selectedBudget, setSelectedBudget] = useState('');
 
@@ -50,6 +53,30 @@ export default function Home() {
       .then((data) => setStats(data))
       .catch((err) => console.error('Failed to load stats:', err));
 
+    fetchProperties({ limit: 200 })
+      .then((data) => {
+        const rows = Array.isArray(data) ? data : data?.properties || [];
+        const grouped = new Map();
+        rows.forEach((property) => {
+          const city = String(property.city || '').trim();
+          const zip = String(property.zip_code || property.zip || '').trim();
+          if (city) {
+            const key = `city:${city.toLowerCase()}`;
+            const current = grouped.get(key) || { value: city, label: city, kind: 'City', count: 0 };
+            current.count += 1;
+            grouped.set(key, current);
+          }
+          if (zip) {
+            const key = `zip:${zip}`;
+            const current = grouped.get(key) || { value: zip, label: zip, kind: 'ZIP', city, count: 0 };
+            current.count += 1;
+            grouped.set(key, current);
+          }
+        });
+        setLocationOptions([...grouped.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label)));
+      })
+      .catch((err) => console.error('Failed to load location suggestions:', err));
+
     fetchAvailableProperties()
       .then((data) => {
         setAvailableListings(Array.isArray(data) ? data : []);
@@ -66,9 +93,24 @@ export default function Home() {
     setFormSubmitted(true);
   };
 
+  const filteredLocations = locationOptions.filter((option) => {
+    const query = searchLocation.trim().toLowerCase();
+    return !query || option.label.toLowerCase().includes(query) || (option.city || '').toLowerCase().includes(query);
+  }).slice(0, 8);
+
+  const selectLocation = (option) => {
+    setSearchLocation(option.label);
+    setLocationFocused(false);
+    setActiveLocationIndex(0);
+  };
+
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    window.location.href = `/properties?location=${encodeURIComponent(searchLocation)}&type=${encodeURIComponent(propertyType)}`;
+    const params = new URLSearchParams();
+    if (searchLocation.trim()) params.set('search', searchLocation.trim());
+    if (propertyType && propertyType !== 'All') params.set('type', propertyType === 'Townhome' ? 'Townhouse' : propertyType);
+    if (selectedBudget) params.set('maxRent', selectedBudget);
+    window.location.href = `/properties?${params.toString()}`;
   };
 
   return (
@@ -91,7 +133,7 @@ export default function Home() {
       {/* ==========================================
           1. HERO SECTION (Matching Layout & Hierarchy)
           ========================================== */}
-      <section className="relative min-h-[92vh] pt-32 pb-16 px-4 sm:px-6 lg:px-8 flex flex-col justify-between overflow-hidden border-b border-white/10 z-10">
+      <section className="relative min-h-[92vh] pt-32 pb-16 px-4 sm:px-6 lg:px-8 flex flex-col justify-between overflow-visible border-b border-white/10 z-20">
         {/* Vertical SCROLL Indicator (Right Edge) */}
         <div className="hidden lg:flex absolute right-8 top-1/2 -translate-y-1/2 z-20 flex-col items-center gap-4 text-slate-300">
           <span className="text-[10px] font-mono tracking-[0.3em] uppercase rotate-90 origin-center translate-y-6 text-[#C5A059] font-bold">
@@ -157,24 +199,51 @@ export default function Home() {
               ========================================== */}
           <form
             onSubmit={handleSearchSubmit}
-            className="glass-panel-charcoal rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-4 gap-4 items-center shadow-2xl relative z-20"
+            className="glass-panel-charcoal rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-4 gap-4 items-center shadow-2xl relative z-50"
           >
             {/* Input 1: LOCATION */}
-            <div className="flex items-center gap-3 px-4 py-3.5 rounded-xl bg-black/80 border border-white/10 focus-within:border-[#C5A059] transition-colors">
+            <div className="relative flex items-center gap-3 px-4 py-3.5 rounded-xl bg-black/80 border border-white/10 focus-within:border-[#C5A059] transition-colors">
               <MapPin className="w-5 h-5 text-[#C5A059] shrink-0" />
               <div className="flex flex-col w-full min-w-0">
-                <span className="text-[9px] font-mono uppercase tracking-widest text-[#C5A059] font-bold">
-                  LOCATION
-                </span>
+                <span className="text-[9px] font-mono uppercase tracking-widest text-[#C5A059] font-bold">LOCATION</span>
                 <input
                   type="text"
-                  placeholder="City, State or Zip"
+                  placeholder="Type a city or ZIP code"
                   value={searchLocation}
-                  onChange={(e) => setSearchLocation(e.target.value)}
+                  autoComplete="off"
+                  onFocus={() => setLocationFocused(true)}
+                  onBlur={() => window.setTimeout(() => setLocationFocused(false), 140)}
+                  onChange={(e) => { setSearchLocation(e.target.value); setLocationFocused(true); setActiveLocationIndex(0); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' && filteredLocations.length) { e.preventDefault(); setActiveLocationIndex((i) => Math.min(i + 1, filteredLocations.length - 1)); }
+                    if (e.key === 'ArrowUp' && filteredLocations.length) { e.preventDefault(); setActiveLocationIndex((i) => Math.max(i - 1, 0)); }
+                    if (e.key === 'Enter' && locationFocused && filteredLocations.length) { e.preventDefault(); selectLocation(filteredLocations[activeLocationIndex]); }
+                    if (e.key === 'Escape') setLocationFocused(false);
+                  }}
                   className="bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none w-full font-medium"
                 />
               </div>
-              <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              {locationFocused && (
+                <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[100] max-h-64 overflow-y-auto rounded-xl border border-white/15 bg-[#101B2A] shadow-2xl shadow-black/50">
+                  {filteredLocations.length ? filteredLocations.map((option, index) => (
+                    <button
+                      key={option.kind + option.label}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectLocation(option)}
+                      className={`w-full flex items-center gap-3 px-4 py-3 text-left border-b border-white/5 last:border-0 hover:bg-[#263B59] transition-colors ${index === activeLocationIndex ? 'bg-[#263B59]' : ''}`}
+                    >
+                      <span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-slate-200 text-xs font-bold">{option.kind === 'ZIP' ? '#' : <MapPin className="w-4 h-4" />}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-white">{option.label}</span>
+                        <span className="block text-[11px] text-slate-400">{option.kind === 'ZIP' ? (option.city ? `${option.city}, PA` : 'Pennsylvania') : 'Pennsylvania'} · {option.count} {option.count === 1 ? 'home' : 'homes'}</span>
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500">{option.kind}</span>
+                    </button>
+                  )) : <div className="px-4 py-4 text-xs text-slate-400">No matching cities or ZIP codes found.</div>}
+                </div>
+              )}
             </div>
 
             {/* Input 2: PROPERTY TYPE */}
