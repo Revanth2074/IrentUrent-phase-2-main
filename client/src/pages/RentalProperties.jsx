@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import PropertyCard from '../components/PropertyCard';
 import FilterBar from '../components/FilterBar';
 import PropertyDetailModal from '../components/PropertyDetailModal';
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 
 export default function RentalProperties() {
+  const [searchParams] = useSearchParams();
   const [properties, setProperties] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 9, totalPages: 1 });
   const [loadingProperties, setLoadingProperties] = useState(true);
@@ -23,7 +25,9 @@ export default function RentalProperties() {
   const [filters, setFilters] = useState({
     city: 'All',
     status: 'All',
-    type: 'All',
+    type: searchParams.get('type') || 'All',
+    search: searchParams.get('search') || '',
+    maxRent: searchParams.get('maxRent') || '',
     minBeds: '',
     maxRent: '',
     minBaths: '',
@@ -50,6 +54,7 @@ export default function RentalProperties() {
       status: filters.status,
       city: filters.city,
       type: filters.type,
+      search: filters.search,
       minBeds: filters.minBeds,
       maxRent: filters.maxRent,
       minBaths: filters.minBaths,
@@ -100,7 +105,7 @@ export default function RentalProperties() {
   };
 
   const handleResetFilters = () => {
-    setFilters({ city: 'All', status: 'All', type: 'All', minBeds: '', maxRent: '', minBaths: '', page: 1, limit: 9 });
+    setFilters({ city: 'All', status: 'All', type: 'All', search: '', minBeds: '', maxRent: '', minBaths: '', page: 1, limit: 9 });
   };
 
   const handlePageChange = (newPage) => {
